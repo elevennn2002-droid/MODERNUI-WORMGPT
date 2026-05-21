@@ -4,7 +4,7 @@ import { useChatStore, Message, ChatSession } from './chatStore';
 import { api, checkBan, customPhpApi } from './services/api';
 import { sendOpenRouterMessageStream, generateSessionTitle } from './services/openrouter';
 import { cn } from './lib/utils';
-import { Menu, X, Send, Square, Copy, Check, MessageSquare, MapPin, Tag, Edit2, RotateCcw, Lock, Paperclip, Image, FileText, AlertTriangle, ArrowRight } from 'lucide-react';
+import { Menu, X, Send, Square, Copy, Check, MessageSquare, MapPin, Tag, Edit2, RotateCcw, Lock, Paperclip, Image, FileText, AlertTriangle, ArrowRight, WifiOff, Wifi } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Toaster, toast } from 'sonner';
@@ -78,6 +78,25 @@ export default function App() {
   const [modelModal, setModelModal] = useState(false);
   const [aboutModal, setAboutModal] = useState(false);
   const [accountStatusModal, setAccountStatusModal] = useState(false);
+  
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      toast.success("Uplink Connection Restored. System Online!");
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      toast.error("404 NO INTERNET: Uplink terminated!");
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
   
   const [inputText, setInputText] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -660,6 +679,13 @@ export default function App() {
     if (!text && !attachedFile && !isResume) return;
     if (isGenerating) return;
 
+    if (!navigator.onLine) {
+      toast.error('Uplink failed: Connection offline (Error 404 No Internet)', {
+        icon: <WifiOff className="w-4 h-4 text-[#f85149]" />
+      });
+      return;
+    }
+
     if (banInfo) {
       toast.error('Account Banned');
       return;
@@ -970,8 +996,15 @@ export default function App() {
           </div>
         </div>
         <div className="flex items-center gap-2 mt-0.5">
-           <div className="w-1.5 h-1.5 bg-[#3fb950] rounded-full animate-pulse shadow-[0_0_8px_rgba(63,185,80,0.5)]" />
-           <span className="text-[10px] font-bold text-[#8B949E] uppercase tracking-widest opacity-70">Identity Archive 83-X</span>
+           <div className={cn(
+             "w-1.5 h-1.5 rounded-full animate-pulse",
+             isOnline 
+               ? "bg-[#3fb950] shadow-[0_0_8px_rgba(63,185,80,0.5)]" 
+               : "bg-[#f85149] shadow-[0_0_8px_rgba(248,81,73,0.5)]"
+           )} />
+           <span className="text-[10px] font-bold text-[#8B949E] uppercase tracking-widest opacity-70">
+             {isOnline ? "Identity Archive 83-X" : "LINK OFFLINE (404 STATUS)"}
+           </span>
         </div>
       </div>
       <button onClick={() => { if(!banInfo) setProfileModal(true) }} className="relative group p-0.5 rounded-full bg-gradient-to-tr from-[#388bfd]/50 to-[#8957e5]/50">
@@ -1053,6 +1086,30 @@ export default function App() {
 
       <div className="flex flex-col flex-1 z-0 relative h-full max-w-4xl mx-auto w-full border-x border-[#30363d]/50 bg-[#0d1117] shadow-2xl">
         <Header />
+
+        {!isOnline && (
+          <div className="bg-gradient-to-r from-[#f85149]/12 via-[#f85149]/6 to-[#f85149]/12 border-b border-[#f85149]/30 px-4 py-3 flex items-center justify-between gap-3 animate-in slide-in-from-top duration-300 relative overflow-hidden shrink-0">
+            <div className="absolute inset-y-0 left-0 w-1 bg-[#f85149]" />
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="p-1.5 bg-[#f85149]/10 border border-[#f85149]/20 rounded-lg text-[#f85149] shrink-0 animate-pulse">
+                <WifiOff className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#e6edf3] font-sans flex items-center gap-2">
+                  <span className="text-[#f85149] uppercase tracking-wider font-mono text-[10px]">Uplink Disconnected</span>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#f85149]" />
+                  <span className="font-mono text-[11px] text-[#f85149]">ERROR 404 (NO INTERNET)</span>
+                </p>
+                <p className="text-[10px] text-[#8b949e] font-sans mt-0.5 truncate hidden sm:block">
+                  Please check your connection. Message transmissions and identity synchronizations are temporarily offline.
+                </p>
+                <p className="text-[10px] text-[#8b949e] font-sans mt-0.5 truncate sm:hidden">
+                  No internet connection available.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {isExpiringSoon && showExpiryBanner && (
           <div className="bg-gradient-to-r from-[#d29922]/12 via-[#d29922]/6 to-[#d29922]/12 border-b border-[#d29922]/30 px-4 py-3 flex items-center justify-between gap-3 animate-in slide-in-from-top duration-300 relative overflow-hidden shrink-0">

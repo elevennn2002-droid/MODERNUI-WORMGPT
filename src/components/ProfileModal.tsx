@@ -2,7 +2,9 @@ import React, { useState, useRef } from 'react';
 import { useAppStore } from '../store';
 import { toast } from 'sonner';
 import { api } from '../services/api';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Fingerprint } from 'lucide-react';
+import BiometricScanner from './BiometricScanner';
+import { cn } from '../lib/utils';
 
 function PasswordInput({ value, onChange, placeholder, className }: any) {
   const [show, setShow] = useState(false);
@@ -26,6 +28,53 @@ function PasswordInput({ value, onChange, placeholder, className }: any) {
   );
 }
 
+const compressImage = (file: File, maxWidth = 256, maxHeight = 256, quality = 0.7): Promise<File> => {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = (event) => {
+      const img = new Image();
+      img.src = event.target?.result as string;
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const width = img.width;
+        const height = img.height;
+
+        const size = Math.min(width, height);
+        const xOffset = (width - size) / 2;
+        const yOffset = (height - size) / 2;
+
+        canvas.width = maxWidth;
+        canvas.height = maxHeight;
+
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, xOffset, yOffset, size, size, 0, 0, maxWidth, maxHeight);
+          canvas.toBlob(
+            (blob) => {
+              if (blob) {
+                const compressedFile = new File([blob], file.name.replace(/\.[^/.]+$/, "") + ".jpg", {
+                  type: 'image/jpeg',
+                  lastModified: Date.now(),
+                });
+                resolve(compressedFile);
+              } else {
+                resolve(file);
+              }
+            },
+            'image/jpeg',
+            quality
+          );
+        } else {
+          resolve(file);
+        }
+      };
+      img.onerror = () => resolve(file);
+    };
+    reader.onerror = () => resolve(file);
+  });
+};
+
 export default function ProfileModal({ close }: any) {
   const store = useAppStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -45,6 +94,57 @@ export default function ProfileModal({ close }: any) {
   const [deleteForm, setDeleteForm] = useState({ password: '' });
   
   const [mode, setMode] = useState<'profile' | 'password' | 'delete'>('profile');
+
+  const [showScanner, setShowScanner] = useState(false);
+  const [isBiometricLinked, setIsBiometricLinked] = useState(() => {
+    try {
+      const stored = localStorage.getItem('biometric_linked_user');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        return parsed.id === store.user?.id;
+      }
+    } catch (e) {}
+    return false;
+  });
+
+  const handleToggleBiometrics = () => {
+    if (isBiometricLinked) {
+      localStorage.removeItem('biometric_linked_user');
+      setIsBiometricLinked(false);
+      toast.success("Biometric matrix signature revoked.");
+    } else {
+      setShowScanner(true);
+    }
+  };
+
+  const handleRegisterSuccess = async (userData?: any, keyIndex?: number, devicePin?: string, credId?: string, faceImage?: string) => {
+    try {
+      const bioPayload = {
+        id: store.user?.id,
+        token: store.user?.token,
+        username: store.user?.username,
+        email: store.user?.email,
+        fullname: store.user?.fullname,
+        avatarUrl: store.user?.avatarUrl,
+        biometricKeyIndex: keyIndex !== undefined ? Number(keyIndex) : 0,
+        devicePin: devicePin,
+        credId: credId,
+        faceImage: faceImage
+      };
+      
+      // Save locally for quick retrieve
+      localStorage.setItem('biometric_linked_user', JSON.stringify(bioPayload));
+      
+      // Save to centralized server database!
+      await api.registerBiometrics(bioPayload, keyIndex !== undefined ? Number(keyIndex) : 0, devicePin, credId, faceImage);
+      
+      setIsBiometricLinked(true);
+      setShowScanner(false);
+      toast.success("Biometric matrix signature locked successfully and registered on node database!");
+    } catch (err) {
+      toast.error("Failed to register biometric signature on node server.");
+    }
+  };
 
   const handleUpdateProfile = async () => {
     if (!profileForm.username || !profileForm.email) {
@@ -123,12 +223,21 @@ export default function ProfileModal({ close }: any) {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    const loadingToast = toast.loading("Compressing and optimizing image...");
+    let compressedFile: File;
+    try {
+      compressedFile = await compressImage(file);
+    } catch (err) {
+      compressedFile = file; // fallback
+    }
+
     const formData = new FormData();
     formData.append('user_id', store.user!.id);
     formData.append('token', store.user!.token);
-    formData.append('avatar', file, 'avatar.jpg');
+    formData.append('avatar', compressedFile, 'avatar.jpg');
 
     try {
+      toast.loading("Uploading optimized avatar...", { id: loadingToast });
       const response = await fetch('/api/proxy/php/upload_avatar.php', {
         method: 'POST',
         body: formData,
@@ -137,12 +246,12 @@ export default function ProfileModal({ close }: any) {
       
       if (result.success) {
         store.updateUser({ ...store.user, avatarUrl: result.avatar_url });
-        toast.success("Profile picture updated!");
+        toast.success("Profile picture updated and uploaded instantly!", { id: loadingToast });
       } else {
-        toast.error("Upload failed");
+        toast.error("Upload failed", { id: loadingToast });
       }
     } catch (error) {
-      toast.error("Upload failed");
+      toast.error("Upload failed", { id: loadingToast });
     }
   };
 
@@ -198,6 +307,38 @@ export default function ProfileModal({ close }: any) {
                   <div className="bg-[#161b22]/50 p-1 rounded-xl border border-[#30363d]/50">
                      <label className="text-[10px] font-bold text-[#8b949e] px-3 pt-2 block uppercase tracking-wider">Email Address</label>
                      <input className="w-full bg-transparent p-3 pt-1 text-sm focus:outline-none text-[#e6edf3]" value={profileForm.email} onChange={e => setProfileForm({...profileForm, email: e.target.value})} type="email" />
+                  </div>
+                  
+                  <div className="bg-[#161b22]/50 p-1.5 rounded-xl border border-[#30363d]/50">
+                     <label className="text-[10px] font-bold text-[#8b949e] px-3 pt-2 block uppercase tracking-wider">Device Biometrics</label>
+                     <div className="flex items-center justify-between p-3 pt-1">
+                        <div className="flex items-center gap-2">
+                           <Fingerprint className={cn("w-4 h-4", isBiometricLinked ? "text-[#388bfd] animate-pulse" : "text-[#8b949e]")} />
+                           <span className="text-xs text-[#e6edf3]">
+                              {isBiometricLinked ? "Matrix signature linked" : "No signature bound"}
+                           </span>
+                        </div>
+                        <button
+                           type="button"
+                           onClick={handleToggleBiometrics}
+                           className={cn(
+                              "text-[9px] font-bold uppercase tracking-wider px-2.5 py-1.5 rounded-lg border cursor-pointer select-none transition-all active:scale-95",
+                              isBiometricLinked
+                                 ? "bg-[#f85149]/10 border-[#f85149]/30 text-[#f85149] hover:bg-[#f85149]/20"
+                                 : "bg-[#8957e5]/10 border-[#8957e5]/30 text-[#8957e5] hover:bg-[#8957e5]/25"
+                           )}
+                        >
+                           {isBiometricLinked ? "Revoke ID" : "Link Device"}
+                        </button>
+                     </div>
+                     {showScanner && (
+                        <BiometricScanner 
+                           mode="register" 
+                           username={store.user?.username} 
+                           onSuccess={handleRegisterSuccess} 
+                           onCancel={() => setShowScanner(false)} 
+                        />
+                     )}
                   </div>
                </div>
 

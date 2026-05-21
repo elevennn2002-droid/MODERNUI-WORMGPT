@@ -55,6 +55,33 @@ export const api = {
   deleteAccount: (userId: number, token: string, passwordText: string) =>
     fetchPhpApi({ action: 'delete_account', user_id: userId, token, password: passwordText }),
     
+  registerBiometrics: async (user: any, biometricKeyIndex: number, devicePin?: string, credId?: string, faceImage?: string) => {
+    const res = await fetch("/api/biometrics/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user, biometricKeyIndex, devicePin, credId, faceImage }),
+    });
+    return res.json();
+  },
+
+  checkBiometrics: async (login: string) => {
+    const res = await fetch("/api/biometrics/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ login }),
+    });
+    return res.json();
+  },
+
+  loginBiometrics: async (login: string, biometricKeyIndex: number, devicePin?: string, assertionId?: string, faceImage?: string) => {
+    const res = await fetch("/api/biometrics/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ login, biometricKeyIndex, devicePin, assertionId, faceImage }),
+    });
+    return res.json();
+  },
+    
   // Add more as needed
 };
 
