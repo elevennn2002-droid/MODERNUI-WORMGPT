@@ -1,0 +1,8 @@
+{
+  "name": "Remix: Remix: WORMGPT-MODERN",
+  "description": "A website version of wormgpt application",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
